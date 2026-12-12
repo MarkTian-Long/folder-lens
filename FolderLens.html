@@ -53,7 +53,7 @@ SOFTWARE.
 <html lang="zh-CN"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-nVjzKc8amW5QgkG3K43pKDYle1fS4hgOiFLfldr3nks='; style-src 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ub4W+31AjSHEiFZBKgyuA0Ae8KyjOMHj8oIG9v4rzTA='; style-src 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'">
 <meta name="referrer" content="no-referrer">
 <title>空间透镜 · FolderLens · 本地只读版</title>
 <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTciIGZpbGw9IiM3MTYwZGMiLz48cmVjdCB4PSIxNSIgeT0iMTUiIHdpZHRoPSIxNSIgaGVpZ2h0PSIxNSIgcng9IjQiIGZpbGw9IndoaXRlIi8+PHJlY3QgeD0iMzQiIHk9IjE1IiB3aWR0aD0iMTUiIGhlaWdodD0iMTUiIHJ4PSI0IiBmaWxsPSJ3aGl0ZSIgb3BhY2l0eT0iLjY1Ii8+PHJlY3QgeD0iMTUiIHk9IjM0IiB3aWR0aD0iMTUiIGhlaWdodD0iMTUiIHJ4PSI0IiBmaWxsPSJ3aGl0ZSIgb3BhY2l0eT0iLjY1Ii8+PHJlY3QgeD0iMzQiIHk9IjM0IiB3aWR0aD0iMTUiIGhlaWdodD0iMTUiIHJ4PSI0IiBmaWxsPSJ3aGl0ZSIgb3BhY2l0eT0iLjMiLz48L3N2Zz4K">
@@ -439,7 +439,8 @@ const size = (bytes, split = false) => {
 };
 const count = n => Number(n || 0).toLocaleString('zh-CN');
 const percent = (n,t) => t > 0 ? Math.min(100, Math.max(0,n / t * 100)) : 0;
-const dateText = n => n !== null && n !== undefined ? new Date(n).toLocaleDateString('zh-CN', {year:'numeric',month:'2-digit',day:'2-digit'}) : '—';
+const rowDateFormat = new Intl.DateTimeFormat('zh-CN', {year:'numeric',month:'2-digit',day:'2-digit'});
+const dateText = n => n !== null && n !== undefined ? rowDateFormat.format(n) : '—';
 const duration = n => n < 60 ? `${Math.floor(n)} 秒` : `${Math.floor(n / 60)} 分 ${Math.floor(n % 60)} 秒`;
 const nodeSize = n => !n.dir && !n.readable ? '未知' : (n.complete ? '' : '≥ ') + size(n.size);
 const modeText = i => i.mode === 'demo' ? '示例数据（非本机扫描）' : i.mode === 'compat' ? '兼容文件清单（无法核验完整性）' : '浏览器授权目录遍历';
@@ -644,6 +645,23 @@ function filteredRows() {
   const i = S.index; if (!i) return [];
   const rows = orderedRows(), aggregate = S.view === 'types' || S.view === 'depth';
   const q = S.query.trim().toLocaleLowerCase();
+  if (!q && (aggregate || (S.ext === null && S.filter === 'all' && S.depthFilter === 'all'))) return rows;
+  // Share parent work for siblings, keeping only this query's directory cache.
+  const crossesSegments = q.includes('/');
+  const parentMatches = q && !aggregate ? new Map() : null;
+  function matchesSearch(node) {
+    const name = node.name.toLocaleLowerCase();
+    if (name.includes(q)) return true;
+    if (aggregate) return false;
+    let parent = parentMatches.get(node.parent);
+    if (parent === undefined) {
+      const path = i.path(node.parent).toLocaleLowerCase();
+      parent = crossesSegments ? path + '/' : path.includes(q);
+      if (parentMatches.size >= 4096) parentMatches.clear();
+      parentMatches.set(node.parent, parent);
+    }
+    return crossesSegments ? (parent + name).includes(q) : parent;
+  }
   const result = [];
   for (const row of rows) {
     if (S.view === 'depth') {
@@ -657,7 +675,7 @@ function filteredRows() {
       if (S.filter === '100m' && n.size < 104857600 || S.filter === '1g' && n.size < 1073741824) continue;
       if (!matchesDepth(n.depth,S.depthFilter)) continue;
     }
-    if (q && !(n.name.toLocaleLowerCase().includes(q) || !aggregate && i.path(n.id).toLocaleLowerCase().includes(q))) continue;
+    if (q && !matchesSearch(n)) continue;
     result.push(row);
   }
   return result;

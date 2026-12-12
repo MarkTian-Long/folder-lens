@@ -41,6 +41,37 @@ test('whole-tree search and size filters match known independent expectations',a
   app.S.filter='1g';app.S.query='';
   assert.deepEqual(Array.from(app.filteredRows()),[]);
 });
+test('clearing filters restores the same ordered snapshot across views without leaking filtered rows',async t=>{
+  const app=await setup(t);
+  for(const view of ['folder','large','types','depth','candidates']){
+    app.changeView(view);
+    app.S.query='  ';
+    assert.strictEqual(app.filteredRows(),app.orderedRows());
+    app.S.query='never-in-fixture';
+    assert.equal(app.filteredRows().length,0);
+    app.S.query='';
+    assert.strictEqual(app.filteredRows(),app.orderedRows());
+  }
+});
+test('substring search preserves case, ancestor and cross-segment semantics when combined with filters',async t=>{
+  const app=await setup(t,[
+    {webkitRelativePath:'Atlas/项目/ALPHA/summary.csv',size:10},
+    {webkitRelativePath:'Atlas/项目/ALPHA/report.txt',size:4},
+    {webkitRelativePath:'Atlas/summary/other.txt',size:8},
+    {webkitRelativePath:'Atlas/Équipe/closing.csv',size:2}
+  ]);
+  app.S.scope='all';app.S.filter='files';
+  for(const term of ['ATLAS','alpha','summary','目/alp','ha/re','éQ','/', 'missing']){
+    app.S.query=term;
+    const expected=app.orderedRows().filter(id=>{
+      const node=app.S.index.nodes[id];
+      return !node.dir && app.S.index.path(id).toLocaleLowerCase().includes(term.toLocaleLowerCase());
+    });
+    assert.deepEqual(Array.from(app.filteredRows()),Array.from(expected));
+  }
+  app.S.query='atlas';app.S.ext='.csv';app.S.depthFilter='3';
+  assert.deepEqual(Array.from(app.filteredRows(),id=>app.S.index.nodes[id].name),['summary.csv']);
+});
 test('depth drill-down shows exactly that path level and minimum-depth filters work',async t=>{
   const app=await setup(t);app.showDepth(2);
   assert.equal(app.S.view,'folder');assert.equal(app.S.scope,'all');assert.equal(app.S.depthFilter,'2');
